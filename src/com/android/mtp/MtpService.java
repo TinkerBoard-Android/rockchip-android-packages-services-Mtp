@@ -45,6 +45,7 @@ import com.android.internal.util.Preconditions;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.util.HashMap;
+import android.os.SystemProperties;
 
 /**
  * The singleton service backing instances of MtpServer that are started for the foreground user.
@@ -164,11 +165,23 @@ public class MtpService extends Service {
         if (!(UserHandle.myUserId() == ActivityManager.getCurrentUser())) {
             return;
         }
+
+        if (sServerHolder != null) {
+            // When USB is quickly unplugged and plugged, the previous "OnServerTerminated" maybe slower than the new "startServer".
+            // Will miss start new MTP server. So sleep wait for the previous "OnServerTerminated" finish.
+            int delay = SystemProperties.getInt("sys.usb.mtp.delay", 300);
+
+            try {
+                Log.d(TAG, "try to sleep " + delay);
+                Thread.sleep(delay);
+            } catch (InterruptedException e) {
+                e.printStackTrace();
+            }
+        }
+
         synchronized (MtpService.class) {
             if (sServerHolder != null) {
-                if (LOGD) {
-                    Log.d(TAG, "Cannot launch second MTP server.");
-                }
+                Log.d(TAG, "Cannot launch second MTP server.");
                 // Previously executed MtpServer is still running. It will be terminated
                 // because MTP device FD will become invalid soon. Also MtpService will get new
                 // intent after that when UsbDeviceManager configures USB with new state.
@@ -260,6 +273,8 @@ public class MtpService extends Service {
                 }
                 sServerHolder.close();
                 sServerHolder = null;
+
+                Log.e(TAG, "ServerHolder close");
             }
         }
     }
